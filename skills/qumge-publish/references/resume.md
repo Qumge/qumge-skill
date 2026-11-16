@@ -10,7 +10,7 @@ keys or treat a receipt as permission. The preflight report supplies only its lo
 |---|---|
 | Local preflight | Re-run on current bytes using a new report filename; inspect findings and not_checked. |
 | Deployment | Verify the actual running revision, public manifest and authentication. |
-| publish_cap response uncertain | Read list_caps and cap_status for the same slug before retrying or creating another Cap. |
+| Publication confirmation response uncertain | Read list_caps and cap_status for the same slug before retrying. If a change is still needed, start with a fresh preview and check the authorization before confirming again. |
 | Draft exists | Compare its current contract/profile with the deployed manifest; update that draft within the approved scope. |
 | Platform self-test passed | Check that the manifest/version still matches; distinguish fixture and real_delivery. |
 | submit_cap response uncertain | Read cap_status/get_cap; do not report live from the submission attempt alone. |

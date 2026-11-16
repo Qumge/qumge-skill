@@ -94,16 +94,25 @@ owner credentials, private inputs or the owner's authorization details into publ
   running version, authentication and reachable HTTPS manifest. Qumge does not host this
   provider automatically. If deployment/access is missing, report it and preserve the
   completed local artifacts instead of inventing a service URL.
-- Read `list_caps`/`cap_status` when resuming. Use `become_developer` only if needed.
-  `publish_cap(manifest_url:, slug:)` creates or updates the draft. Inspect the current
-  tool schema through `tools/list`; do not hand-build a legacy price book by default.
-- Call `test_cap`. Record connection, fixture and real_delivery separately. Native
-  OPTIONS/tools-list evidence is reachability, not generation; a fixture must finish
-  successfully and match the output schema. A valid schema is not business-quality proof.
-- When required checks pass, use existing owner publication authorization and call
-  `submit_cap`. If publication/price approval is missing, present the concrete tested
-  draft and ask only for the missing decision. Read back the effective version and
-  `cap_status` after submission. Do not mark future pending changes as already active.
+- Read `list_caps` and `cap_status` when resuming. Use `become_developer` only if needed.
+  Inspect the live `publish_cap` schema with `tools/list`.
+- When the schema accepts `confirm_digest`, call `publish_cap(manifest_url:, slug:)`
+  for a read-only preview. Present operation, price, changes, and when they take effect.
+  Once the release is authorized, call it again with the preview's `confirmation_digest`
+  as `confirm_digest`. If Qumge asks for a fresh preview, read it again and check
+  whether the new proposal is within the owner's authorization.
+- For a new signed connection or an explicit draft request, send `draft_only: true`
+  with the confirmation. Finish provider setup, run `test_cap`, and use `submit_cap`
+  when passing and authorized. For a confirmed first release with ready provider setup,
+  Qumge runs the checks and goes live on success. If checks fail, resume the same draft.
+- On an older server without `confirm_digest`, read `cap_status` before calling
+  `publish_cap`. An older server can apply manifest changes directly to live Caps,
+  so get publication authorization before calling it for an existing listing.
+  For a new draft, use the older `test_cap` then authorized `submit_cap` sequence.
+- Record connection, fixture and real_delivery separately. Native OPTIONS/tools-list
+  evidence only establishes reachability, and fixtures establish the declared contract in
+  the test environment. After confirmation, read back the effective version and
+  `cap_status`. Report scheduled versions as pending until they are callable.
 
 ## Resume and manage existing Caps
 
