@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Teach free authenticated metered quotes, exact/ceiling budgets, quote-bound calls and safe recovery.
+- Add a packaged quote/call/job example and metadata/schema checks while preserving fixed-price and legacy calls.
+
 ## 0.8.0 — 2026-11-01
 
 - Preserve the root qumge consumer skill and add self-contained qumge-publish in the same repo.

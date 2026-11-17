@@ -27,7 +27,8 @@ Prefer `result.structuredContent` for state and receipts; content text is displa
 | `get_skill` | – | `slug`, `include_files?` |
 | `list_categories` | – | – |
 | `list_models` | – | `query?`, `limit?` (≤60) |
-| `call_cap` | **yes** | `slug` + `operation`, `input`, `idempotency_key?`, `accepted_contract_digest?` — or the older `path`, `method?`, `query?`, `body?`, `content_type?`, `accept?` |
+| `quote_cap` | **yes** | `slug`, `operation`, complete `input`; `limits` for capped_actual output lines; optional `max_charge_micro_usd`. Free quote, no work/reservation/charge. |
+| `call_cap` | **yes** | `slug` + `operation`, `input`, `quote_id` + stable `idempotency_key` for metered work, `accepted_contract_digest?` — or the older `path`, `method?`, `query?`, `body?`, `content_type?`, `accept?` |
 | `get_cap_job` | **yes** | `job_id` (the platform id `call_cap` returned); `refresh_result: true` to explicitly renew a supported result URL. Free — ordinary reads don't call the provider |
 | `get_balance` | **yes** | – |
 | `get_earnings` | **yes** | – |
@@ -59,12 +60,52 @@ curl -s -X POST https://qumge.com/mcp -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
+## Metered quote → call → read
+
+After `get_cap`, metered operations (`quote_required: true`) require a free authenticated
+`quote_cap` before `call_cap`. Supply the complete `input` intended for the call. For
+`capped_actual`, `limits` must contain a positive maximum quantity for every output-metered
+line, within the Cap's maximum. Optional `max_charge_micro_usd` rejects an over-budget quote;
+it does not authorize spending. One USD is 1,000,000 micro-USD.
+
+Read `amount_micro_usd`, `kind` (`exact` quote or `ceiling` for actual settlement),
+`resolved_dimensions` and `expires_at`. A quote starts no provider work, reserves no funds,
+charges nothing and consumes no free call. It is bound to the buyer, Cap, operation and input
+for 10 minutes. One quote can create only one order. Within the buyer's spending authority,
+pass its `quote_id`, identical input and one saved stable `idempotency_key` to `call_cap`.
+The order reserves the quoted amount; the final job receipt records the settled charge.
+If `get_cap.contract_state.confirmation_required` is true, separately confirm the changed
+contract and pass its current `contract_digest` as `accepted_contract_digest`.
+
+The [packaged request example](metered-call.example.json) shows quote, call, free
+`get_cap_job` reads and an identical replay, plus a capped_actual quote variant. Its names,
+input, limit key and budget are illustrative; replace them from the current `get_cap`.
+Each `tool`/`arguments` pair becomes `params.name`/`params.arguments` in the JSON-RPC envelope
+above. Substitute the actual quote/job IDs from `result.structuredContent`, persist the call
+arguments before sending, and poll the platform job at its returned interval.
+
+On an uncertain call outcome, read the existing job for free or replay the identical call
+with its original quote/input/key. Replays return the original order even after quote expiry
+or a price change. Never change the key to retry. For an unused quote rejected with
+`quote_expired` (410) or `quote_contract_changed` (409), first ensure no order exists, re-read
+`get_cap`, obtain a new quote and check its amount/authority before calling.
+`quote_already_used` (409) means recover the original order. A `quote_input_mismatch` (422)
+requires reconciling the intended input and quoting that input before a new order.
+Ordinary `get_cap_job` reads are cached, free and do not invoke the provider.
+
 ## Calling a Cap directly
 
 ```
 <METHOD> https://qumge.com/v1/caps/<slug>/<route>
 Authorization: Bearer sk_qumge_…
 ```
+
+For metered work, first `POST https://qumge.com/v1/cap_quotes` with the same quote
+arguments as above and the buyer's Authorization header. On the operation request send
+`X-Qumge-Quote-Id: <quote_id>` and `Idempotency-Key: <saved-key>` headers; its JSON body is
+exactly the quoted input. Read the returned job at free authenticated
+`GET /v1/cap_jobs/<job_id>`. Fixed-price and legacy calls retain their existing flow and do
+not universally require a quote.
 
 Operations, prices and error codes for every live Cap, as OpenAPI 3.1:
 `GET https://qumge.com/v1/caps/openapi.json` (no key). `/v1/apps/...` still works.

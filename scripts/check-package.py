@@ -33,4 +33,29 @@ assert result.returncode == 1 and report["findings"], "Example URLs must not loo
 assert {finding["code"] for finding in report["findings"]} == {"https_url"}, report
 for resource in ("scripts/preflight.py", "references/platform-access.md", "references/adaptation.md", "references/resume.md", "agents/openai.yaml"):
     assert (root / "skills/qumge-publish" / resource).is_file(), resource
+# The consumer entry and fallback must each teach the complete metered order path.
+for relative in ("SKILL.md", "references/api-reference.md"):
+    text = (root / relative).read_text()
+    for term in ("quote_cap", "quote_id", "idempotency_key", "capped_actual", "max_charge_micro_usd",
+                 "amount_micro_usd", "expires_at", "quote_expired", "quote_contract_changed",
+                 "quote_already_used", "get_cap_job", "metered-call.example.json"):
+        assert term in text, (relative, "missing metered flow", term)
+for relative in ("README.md", "README.zh-CN.md"):
+    text = (root / relative).read_text()
+    for term in ("quote_cap", "call_cap", "get_cap_job"):
+        assert term in text, (relative, "missing metered flow", term)
+flow = json.loads((root / "references/metered-call.example.json").read_text())
+quote, call, poll = flow["steps"]
+assert [step["tool"] for step in flow["steps"]] == ["quote_cap", "call_cap", "get_cap_job"]
+for field in ("slug", "operation", "input"):
+    assert quote["arguments"][field] == call["arguments"][field], field
+assert call["arguments"]["quote_id"] == "<quote.quote_id>"
+assert call["arguments"]["idempotency_key"], "Retries need one saved key"
+assert poll["arguments"] == {"job_id": "<call.job_id>"}
+assert flow["retry_call"] == call, "Uncertain responses must replay the same quote, input and key"
+assert type(quote["arguments"]["max_charge_micro_usd"]) is int
+assert flow["capped_actual_quote"]["tool"] == "quote_cap"
+assert flow["capped_actual_quote"]["arguments"]["limits"]
+assert all(type(value) is int and value > 0 for value in flow["capped_actual_quote"]["arguments"]["limits"].values())
+print("OK: metered consumer guidance and quote/call/recovery example")
 print("OK: consumer and publisher entries, self-contained resources and compatible managed-v2 examples")

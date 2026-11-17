@@ -1,0 +1,63 @@
+{
+  "note": "Illustrative request template only. Replace names, input, budget and output line keys from get_cap. Substitute response IDs. Do not execute without spending authority.",
+  "steps": [
+    {
+      "tool": "quote_cap",
+      "arguments": {
+        "slug": "your-metered-cap",
+        "operation": "narrate",
+        "input": {
+          "text": "Hello",
+          "model": "standard"
+        },
+        "max_charge_micro_usd": 1000000
+      }
+    },
+    {
+      "tool": "call_cap",
+      "arguments": {
+        "slug": "your-metered-cap",
+        "operation": "narrate",
+        "input": {
+          "text": "Hello",
+          "model": "standard"
+        },
+        "quote_id": "<quote.quote_id>",
+        "idempotency_key": "<save-one-key-for-this-logical-request>"
+      }
+    },
+    {
+      "tool": "get_cap_job",
+      "arguments": {
+        "job_id": "<call.job_id>"
+      }
+    }
+  ],
+  "retry_call": {
+    "tool": "call_cap",
+    "arguments": {
+      "slug": "your-metered-cap",
+      "operation": "narrate",
+      "input": {
+        "text": "Hello",
+        "model": "standard"
+      },
+      "quote_id": "<quote.quote_id>",
+      "idempotency_key": "<save-one-key-for-this-logical-request>"
+    }
+  },
+  "capped_actual_quote": {
+    "tool": "quote_cap",
+    "arguments": {
+      "slug": "your-capped-actual-cap",
+      "operation": "render",
+      "input": {
+        "text": "Hello"
+      },
+      "limits": {
+        "output_audio_ms": 60000
+      },
+      "max_charge_micro_usd": 1000000
+    }
+  }
+}

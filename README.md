@@ -62,6 +62,12 @@ The **qumge** skill is the operating guide. **Qumge MCP** is the hosted tool con
 
 Only after choosing a paid task and budget should your agent request sign-in authorization and available balance. Both skills follow your language for explanations and human-readable reports, including English and Simplified Chinese; commands, tool names and protocol fields stay unchanged.
 
+For a metered capability, the agent gets a free authenticated `quote_cap` for the complete
+input before spending, checks its exact amount or ceiling, then passes `quote_id` and a
+stable key to `call_cap`. Reading the existing job with `get_cap_job` is free; uncertain
+responses are reconciled before another order. Fixed-price and legacy calls keep their
+existing flow. See the [metered request example](references/metered-call.example.json).
+
 ## Developers: publish your own capability
 
 | Skill | For | Purpose |

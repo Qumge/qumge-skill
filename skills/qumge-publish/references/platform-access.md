@@ -31,3 +31,13 @@ Inspect result.isError, protocol error and structuredContent; do not parse prose
 Full tool reference: https://qumge.com/en/docs/mcp.md. Searching public Caps/models needs no
 key; developer tools require the owner's account. The consumer skill is not required to
 install or use this publisher skill.
+
+For authorized buyer-side real-delivery checks of a metered Cap, read its effective
+`get_cap` contract and obtain a free authenticated `quote_cap` with the complete input.
+Use capped_actual output `limits` when required; pass the quote_id and one saved stable
+idempotency_key to call_cap. This call can spend money: local checks and test_cap fixtures
+do not authorize it. Reconcile uncertain outcomes with free get_cap_job reads or identical
+replay before another order. Current consumer flow: https://qumge.com/en/docs/caps/use.
+The bundled manifest example intentionally demonstrates fixed-price pricing; it does not
+require a quote or cover metered manifest validation. Use the current platform metered
+protocol when adapting a metered service: https://qumge.com/en/docs/caps/managed.

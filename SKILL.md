@@ -56,10 +56,11 @@ the wording of the text is for a model to read and is not a contract.
 `search_skills`, `get_skill`, `list_categories`, `list_models`, `search_caps` and `get_cap`
 all work anonymously. Don't ask the user for a key just to look.
 
-## Spending needs the user's key
+## Account tools need the user's key
 
-Anything that spends the balance needs a key (`sk_qumge_…`): `call_cap`, `get_balance`,
-and every developer tool. Look for one in this order:
+Authenticated tools need a key (`sk_qumge_…`): `call_cap`, `get_balance`, every developer
+tool, and the free `quote_cap` and `get_cap_job` tools. A key does not authorize spending.
+Look for one in this order:
 
 1. The `QUMGE_API_KEY` environment variable
 2. `~/.config/qumge/credentials.json` → `{"api_key": "sk_qumge_…"}`
@@ -103,26 +104,52 @@ headers.
    it also shows the user's monthly limit for this Cap. An operation's `free_calls`
    (in `structuredContent.operations[]`, `0` when none) is how many calls each user who has
    topped up gets free; `search_caps` gives the same per operation in `results[].free_calls`.
-Before accepting a changed deliverable, inspect get_cap.contract_state and confirm its result,
-price and current spending authority. Only then pass its current contract_digest as
-accepted_contract_digest when required; never silently reuse an old permission. For managed
-work, use a stable idempotency_key for the same operation/input and read its platform job ID
-with get_cap_job rather than reissuing a generation after an uncertain response.
+   If `get_cap.contract_state.confirmation_required` is true, confirm its current result,
+   price and spending authority, then pass its `contract_digest` as
+   `accepted_contract_digest`. Old permission is not acceptance of a different deliverable.
+3. **For a metered operation (`quote_required: true`), get a quote first.** Call
+   `quote_cap(slug, operation, input)` with the complete input exactly as you will submit it.
+   Quoting requires the buyer's key but is free: it starts no provider work, reserves no
+   funds, charges nothing and consumes no free call. For `capped_actual`, also supply
+   `limits`: a positive integer maximum quantity for every output-metered line, no higher
+   than that line's Cap limit. Optional `max_charge_micro_usd` rejects a quote above the
+   user's budget. Read `amount_micro_usd`, `kind`, `resolved_dimensions` and `expires_at`.
+   `kind: exact` is an exact quote; `kind: ceiling` is the maximum for actual settlement.
+   One USD is 1,000,000 micro-USD. The quote binds the buyer, Cap, operation and input for
+   10 minutes; one quote can create only one order. Fixed-price and legacy calls do not
+   universally require `quote_cap`.
+4. Tell the user the current cost or ceiling before a billable call, within their existing
+   spending authority. Confirm first if the requested work is expensive, open-ended or
+   outside that authority; the quote itself is not permission to spend.
+5. `call_cap(slug, operation, input, quote_id, idempotency_key)` — for metered work, pass
+   the returned `quote_id`, identical input and one saved stable `idempotency_key`. The
+   order reserves the quoted amount; its final job receipt records the settled charge.
+   For fixed-price operations, use `call_cap(slug, operation, input)` with stable managed
+   idempotency. Input is validated against its `input_schema` before charging/forwarding.
+   Older Caps still support `call_cap(slug, path, method, body)` or direct HTTP routes.
+   Read the returned platform `job_id` with free `get_cap_job`; follow its polling guidance
+   and final receipt. Ordinary reads are cached and do not invoke the provider.
 
-3. Tell the user what it will cost *before* a billable call, in their currency terms
-   ("about $0.40 for this video"). If they asked for something expensive or open-ended,
-   confirm first.
-4. `call_cap(slug, operation, input)` — pass the operation name from `get_cap` and an
-   `input` object; it is validated against the operation's `input_schema` **before**
-   anything is charged. Older Caps without a schema still take
-   `call_cap(slug, path, method, body)`, or call
-   `https://qumge.com/v1/caps/<slug>/<route>` directly with the key.
+Use [the metered request example](references/metered-call.example.json) and
+[HTTP reference](references/api-reference.md) for the quote → call → read sequence.
+Replace its illustrative slug, operation, input, line key and budget with the current
+`get_cap` contract; it is a template, not a live Cap or an approved price.
+
+If the call response is lost or says `acceptance_unknown`, reconcile before getting another
+quote: read the known job, or replay the original `call_cap` with the same quote, raw input
+and idempotency key to recover its order. Replays recover the original order even after the
+quote expires or prices change. Never switch keys to retry. If an unused quote is rejected
+with `quote_expired` or `quote_contract_changed` and no order exists, re-read `get_cap`,
+quote again and check the new amount/authority before calling. `quote_already_used` means
+recover the original order; `quote_input_mismatch` means reconcile the intended input and
+get a matching quote before a new order. Never silently change the submitted input.
 
 ### Money is real — be exact about it
 
-- A **5xx, a timeout, or an MCP tool error (`isError`) from the app is free.** Say so if it
-  happens. For managed work reconcile its existing job/idempotency key before retrying;
-  never create another order merely because the first response was uncertain.
+- Failed provider work is not a successful billed result. A client timeout or platform
+  tool error does not prove that managed work failed: reconcile its existing job/key and
+  final receipt before reporting the charge or retrying. Never create another order merely
+  because the first response was uncertain.
 - A **402** means the balance or this Cap's monthly limit stopped the call. Call
   `get_balance` — it returns the top-up link. Hand the link to the user; don't retry.
 - There is **no free trial credit.** Qumge is pay-as-you-go: the user tops up first. Never
@@ -181,7 +208,8 @@ stay in the consumer workflow above.
 | `404` | unknown slug or route, or `cap_delisted` | Re-read `search_caps` / `get_cap`. Don't guess paths. `cap_delisted` means its developer took it down — don't retry, find another Cap. |
 | `422` | bad arguments | Fix them against `get_cap` (its `input_schema`). Don't resend as-is. |
 | `429` | rate limited | Back off, retry once. Never loop. |
-| `5xx` / timeout | app or upstream trouble | Free. Retry once, then tell the user plainly. |
+| `409` / `410` | used, changed or expired quote | Reconcile the original order first; refresh only an unused quote as described above. |
+| `5xx` / timeout | app or upstream trouble | Reconcile managed job/key first, replay once with the same input/key, then explain the outcome. |
 
 ## More
 
