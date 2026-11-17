@@ -4,7 +4,7 @@ description: Use when a user wants to find or call a Qumge capability, read its 
 license: MIT
 metadata:
   author: Qumge
-  version: 0.8.0
+  version: 0.8.1
   category: agent-infrastructure
   clawdbot:
     requires:

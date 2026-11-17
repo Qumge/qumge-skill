@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.1 — 2026-11-17
 
 - Teach free authenticated metered quotes, exact/ceiling budgets, quote-bound calls and safe recovery.
 - Add a packaged quote/call/job example and metadata/schema checks while preserving fixed-price and legacy calls.

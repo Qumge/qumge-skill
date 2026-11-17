@@ -2,7 +2,7 @@
   "name": "qumge",
   "displayName": "Qumge",
   "description": "Use Qumge capabilities and models, or publish an existing project workflow: two skills sharing one hosted MCP.",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "author": "Qumge",
   "homepage": "https://qumge.com",
   "repository": "https://github.com/Qumge/qumge-skill",
