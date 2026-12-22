@@ -4,7 +4,7 @@ description: Use when a user wants to find or call a Qumge capability, read its 
 license: MIT
 metadata:
   author: Qumge
-  version: 0.8.1
+  version: 0.9.0
   category: agent-infrastructure
   clawdbot:
     requires:
@@ -28,6 +28,18 @@ Qumge is infrastructure for agents, behind one key and one balance:
 **Rule of thumb:** the user wants something *done* → search **Caps**. The user wants
 *instructions to install* → search **skills**.
 
+## The server is the source of truth
+
+This skill keeps the order of steps and the limits of your authority. Current tools,
+arguments, prices, free calls, quote lifetimes, limits and error handling come from Qumge on
+every call. Read `tools/list` for arguments, `get_cap` for a Cap's contract, and each tool
+result for what happened and what to do next. When a result's guidance differs from this
+file, follow the result, within the user's authority.
+
+Each tool returns `structuredContent` (JSON) next to the text in `content`, and declares an
+`outputSchema` in `tools/list`. Parse the JSON when you can; the text is for reading and is
+not a contract.
+
 ## Language
 
 Use the user's requested language for explanations, questions and human-readable reports.
@@ -38,18 +50,17 @@ language. These English instructions are the single maintained execution specifi
 
 ## Two ways in — pick the first that works
 
-**What is stable:** each tool returns `structuredContent` (JSON) next to the text in
-`content`, and declares an `outputSchema` in `tools/list`. Parse that JSON when you can —
-the wording of the text is for a model to read and is not a contract.
-
 1. **Qumge MCP tools are available** (you see `search_caps`, `call_cap`, `search_skills`
-   …): use them. Everything below maps 1:1 onto them.
+   …): use them.
 2. **No MCP**: call the HTTP API with `curl`. See `references/api-reference.md`.
    Better still, offer to connect the MCP server once:
 
    ```bash
    claude mcp add --transport http qumge https://qumge.com/mcp
    ```
+
+   Clients that only run local commands can use `npx -y qumge-mcp`, which forwards to
+   the same server.
 
 ## Finding things needs no key
 
@@ -58,36 +69,19 @@ all work anonymously. Don't ask the user for a key just to look.
 
 ## Account tools need the user's key
 
-Authenticated tools need a key (`sk_qumge_…`): `call_cap`, `get_balance`, every developer
-tool, and the free `quote_cap` and `get_cap_job` tools. A key does not authorize spending.
-Look for one in this order:
+`tools/list` and each tool's error say which tools need a key (`sk_qumge_…`). A key does
+not authorize spending. Look for one in this order:
 
 1. The `QUMGE_API_KEY` environment variable
 2. `~/.config/qumge/credentials.json` → `{"api_key": "sk_qumge_…"}`
-3. None → get one with the **device login** (don't make the user copy a key by hand):
+3. None → sign in without making the user copy a key: call `qumge_connect` if that tool is
+   listed, let an MCP client that supports sign-in open its login, or use the device login
+   in [the HTTP reference](references/api-reference.md#getting-a-key-device-login).
 
-```bash
-curl -s -X POST https://qumge.com/device/code
-# → { device_code, user_code, verification_uri_complete, interval, expires_in }
-```
-
-Show the user `verification_uri_complete` and tell them to approve it in the browser
-(signing up, signing in and topping up are their steps, not yours). Then poll every
-`interval` seconds:
-
-```bash
-curl -s -X POST https://qumge.com/device/token -d device_code=<device_code>
-# → 400 { "error": "authorization_pending" }  keep polling
-# → 400 { "error": "slow_down" }              you polled too fast; wait longer
-# → 200 { "access_token": "sk_qumge_…" }      approved
-```
-
-The `access_token` **is** the key. **Write it to `~/.config/qumge/credentials.json`** and
-reuse it — never re-authorize every session. If polling was interrupted, POST again while
-the code is alive (15 minutes); if it expired, request a new code — the user is already
-signed in, so approving is one click.
-
-The user can also mint a key at https://qumge.com/en/gateway/api_keys.
+Show the user the approval link; signing up, signing in and topping up are their steps.
+Save a key from device login to `~/.config/qumge/credentials.json` and reuse it; never
+re-authorize every session. The user can also mint a key at
+https://qumge.com/en/gateway/api_keys.
 
 **Never print the key back to the user or into logs.** With MCP, pass it as the
 `Authorization: Bearer` header, or as the `qumge_key` argument on clients that can't set
@@ -95,68 +89,44 @@ headers.
 
 ## Using a Cap
 
-1. `search_caps(query: "<what the user wants done, in their words>")` — returns the best
-   few with price, measured success rate and latency, and a slug. The catalogue is young:
-   if nothing fits, say so and try `search_skills` — never invent a Cap or a route.
-2. `get_cap(slug)` — **always read this before the first call.** It lists each operation
-   (with its input/output schema when the supplier provided one), which ones are billable,
-   the per-call maximum (`hold`), when the charge settles, and the error codes. With a key
-   it also shows the user's monthly limit for this Cap. An operation's `free_calls`
-   (in `structuredContent.operations[]`, `0` when none) is how many calls each user who has
-   topped up gets free; `search_caps` gives the same per operation in `results[].free_calls`.
-   If `get_cap.contract_state.confirmation_required` is true, confirm its current result,
-   price and spending authority, then pass its `contract_digest` as
+1. `search_caps(query: "<what the user wants done, in their words>")` returns the best few
+   with price, measured success rate, latency and a slug. If nothing fits, say so and try
+   `search_skills`. Never invent a Cap or a route.
+2. `get_cap(slug)`: **always read this before the first call.** It lists each operation,
+   its input schema, price, free calls and whether it needs a quote. If its
+   `contract_state.confirmation_required` is true, confirm the current result, price and
+   spending authority with the user, then pass its `contract_digest` as
    `accepted_contract_digest`. Old permission is not acceptance of a different deliverable.
-3. **For a metered operation (`quote_required: true`), get a quote first.** Call
-   `quote_cap(slug, operation, input)` with the complete input exactly as you will submit it.
-   Quoting requires the buyer's key but is free: it starts no provider work, reserves no
-   funds, charges nothing and consumes no free call. For `capped_actual`, also supply
-   `limits`: a positive integer maximum quantity for every output-metered line, no higher
-   than that line's Cap limit. Optional `max_charge_micro_usd` rejects a quote above the
-   user's budget. Read `amount_micro_usd`, `kind`, `resolved_dimensions` and `expires_at`.
-   `kind: exact` is an exact quote; `kind: ceiling` is the maximum for actual settlement.
-   One USD is 1,000,000 micro-USD. The quote binds the buyer, Cap, operation and input for
-   10 minutes; one quote can create only one order. Fixed-price and legacy calls do not
-   universally require `quote_cap`.
-4. Tell the user the current cost or ceiling before a billable call, within their existing
-   spending authority. Confirm first if the requested work is expensive, open-ended or
-   outside that authority; the quote itself is not permission to spend.
-5. `call_cap(slug, operation, input, quote_id, idempotency_key)` — for metered work, pass
-   the returned `quote_id`, identical input and one saved stable `idempotency_key`. The
-   order reserves the quoted amount; its final job receipt records the settled charge.
-   For fixed-price operations, use `call_cap(slug, operation, input)` with stable managed
-   idempotency. Input is validated against its `input_schema` before charging/forwarding.
-   Older Caps still support `call_cap(slug, path, method, body)` or direct HTTP routes.
-   Read the returned platform `job_id` with free `get_cap_job`; follow its polling guidance
-   and final receipt. Ordinary reads are cached and do not invoke the provider.
+3. **When an operation needs a quote** (`quote_required: true`), call
+   `quote_cap(slug, operation, input)` with the complete input exactly as you will submit
+   it. Quoting is free and starts no work. Use the amount, kind and `expires_at` it returns.
+4. Tell the user the cost or ceiling before a billable call, within their existing spending
+   authority. Confirm first if the work is expensive, open-ended or outside that authority.
+   A quote is not permission to spend.
+5. `call_cap(slug, operation, input, quote_id, idempotency_key)`: pass the quote's
+   `quote_id`, identical input and one stable `idempotency_key` that you save before
+   sending. Operations without `quote_required` take no `quote_id`; older path-based Caps
+   use the call form `get_cap` shows. Then read the returned `job_id` with the
+   free `get_cap_job`, following its polling guidance, until the final receipt.
 
-Use [the metered request example](references/metered-call.example.json) and
-[HTTP reference](references/api-reference.md) for the quote → call → read sequence.
-Replace its illustrative slug, operation, input, line key and budget with the current
-`get_cap` contract; it is a template, not a live Cap or an approved price.
+[The metered request example](references/metered-call.example.json) shows the
+quote → call → read sequence. Its slug, operation, input and budget are placeholders;
+take the real ones from `get_cap`.
 
-If the call response is lost or says `acceptance_unknown`, reconcile before getting another
-quote: read the known job, or replay the original `call_cap` with the same quote, raw input
-and idempotency key to recover its order. Replays recover the original order even after the
-quote expires or prices change. Never switch keys to retry. If an unused quote is rejected
-with `quote_expired` or `quote_contract_changed` and no order exists, re-read `get_cap`,
-quote again and check the new amount/authority before calling. `quote_already_used` means
-recover the original order; `quote_input_mismatch` means reconcile the intended input and
-get a matching quote before a new order. Never silently change the submitted input.
+**When a call is rejected or its outcome is unclear**, the tool result says whether
+anything ran or was charged and what to do next. Follow it. Never create another order
+because a response was lost or uncertain: read the known job, or replay the same call with
+the same `quote_id`, input and `idempotency_key` to recover the original order. Never switch
+keys to retry, and never silently change the user's input to make a call go through.
 
 ### Money is real — be exact about it
 
-- Failed provider work is not a successful billed result. A client timeout or platform
-  tool error does not prove that managed work failed: reconcile its existing job/key and
-  final receipt before reporting the charge or retrying. Never create another order merely
-  because the first response was uncertain.
-- A **402** means the balance or this Cap's monthly limit stopped the call. Call
-  `get_balance` — it returns the top-up link. Hand the link to the user; don't retry.
-- There is **no free trial credit.** Qumge is pay-as-you-go: the user tops up first. Never
-  promise free credits. Some Caps give a few free calls per operation (`free_calls`)
-  — only to users who have topped up at least once, and only a successful call uses one up.
-- Never tell the user Qumge is cheaper than going direct. Each Cap's developer sets its
-  price on Qumge; for models, the point is one key and one bill across vendors, not a lower price.
+- Report only prices, charges, free calls and credits that a tool result shows. Don't
+  promise free credit or say Qumge is cheaper than going direct.
+- Failed provider work is not a successful billed result. A timeout does not prove that
+  managed work failed; reconcile the job and its final receipt before reporting a charge.
+- When the balance or a monthly limit stops a call, `get_balance` returns the top-up link.
+  Hand it to the user; don't retry.
 
 ## Installing a skill
 
@@ -174,21 +144,18 @@ the user what they do first.
 
 ## Using models
 
-`list_models(query?)` lists what the gateway can route to (tool-calling models only).
-Every model uses the same key, at `https://qumge.com/v1` — OpenAI-style
-`/v1/chat/completions` or Anthropic-style `/v1/messages`.
+`list_models(query?)` lists what the gateway can route to. Every model uses the same key at
+`https://qumge.com/v1`, OpenAI-style or Anthropic-style.
 
 ## Checking the balance
 
-`get_balance` (or `GET https://qumge.com/v1/balance`) — the balance, what each Cap
-has spent this month against its limit, and a top-up link. It also reports how much of the
-balance is **withdrawable** — Cap income only; topped-up money is spent, not cashed
-out.
+`get_balance` (or `GET https://qumge.com/v1/balance`) returns the balance, this month's
+spending per Cap against its limit, what is withdrawable, and a top-up link.
 
 ## Publishing or managing your own Cap
 
 For developer work, use the separate **qumge-publish** skill from this same repository.
-It covers reading the project, complete-result adaptation, offline preflight, deployment,
+It covers reading the project, complete-result adaptation, preflight, deployment,
 registration, testing, publication, updates and developer income. The same hosted MCP is
 used by both skills; no second account or MCP server is needed.
 
@@ -199,17 +166,14 @@ stay in the consumer workflow above.
 
 ## Errors
 
-**Don't surface raw errors to the user.** Handle them:
+Don't surface raw errors to the user. Read the tool result's message and next step, act on
+it, and explain the outcome in plain words. Without MCP, the HTTP reference lists the error
+codes. Retry at most once, and only when the result says retrying is safe.
 
-| Status | Meaning | What you do |
-|---|---|---|
-| `401` | missing/bad key | Run the device login above, save the key, retry once. |
-| `402` | balance or monthly cap | `get_balance`, give the user the top-up link. Don't retry. |
-| `404` | unknown slug or route, or `cap_delisted` | Re-read `search_caps` / `get_cap`. Don't guess paths. `cap_delisted` means its developer took it down — don't retry, find another Cap. |
-| `422` | bad arguments | Fix them against `get_cap` (its `input_schema`). Don't resend as-is. |
-| `429` | rate limited | Back off, retry once. Never loop. |
-| `409` / `410` | used, changed or expired quote | Reconcile the original order first; refresh only an unused quote as described above. |
-| `5xx` / timeout | app or upstream trouble | Reconcile managed job/key first, replay once with the same input/key, then explain the outcome. |
+## Updating this skill
+
+Run `npx skills update` to get the current version. Older copies keep working because the
+server keeps earlier tool names and arguments.
 
 ## More
 

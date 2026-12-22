@@ -33,8 +33,17 @@ assert result.returncode == 1 and report["findings"], "Example URLs must not loo
 assert {finding["code"] for finding in report["findings"]} == {"https_url"}, report
 for resource in ("scripts/preflight.py", "references/platform-access.md", "references/adaptation.md", "references/resume.md", "agents/openai.yaml"):
     assert (root / "skills/qumge-publish" / resource).is_file(), resource
-# The consumer entry and fallback must each teach the complete metered order path.
-for relative in ("SKILL.md", "references/api-reference.md"):
+# The consumer entry teaches the stable metered order path; quote lifetimes, limits and
+# rejection codes come from the server's tool results, so they must not be copied here.
+skill_text = (root / "SKILL.md").read_text()
+for term in ("quote_cap", "quote_id", "idempotency_key", "get_cap_job", "quote_required",
+             "metered-call.example.json"):
+    assert term in skill_text, ("SKILL.md", "missing metered flow", term)
+for copied in (r"\b\d+ minutes\b", r"\bquote_(expired|contract_changed|already_used|input_mismatch)\b",
+               r"\bno free trial\b", r"\| `?(401|402|404|409|422|429)`? \|"):
+    assert not re.search(copied, skill_text, re.I), ("SKILL.md", "server-owned rule copied", copied)
+# The HTTP fallback gets no MCP tool guidance, so it keeps the full recovery path.
+for relative in ("references/api-reference.md",):
     text = (root / relative).read_text()
     for term in ("quote_cap", "quote_id", "idempotency_key", "capped_actual", "max_charge_micro_usd",
                  "amount_micro_usd", "expires_at", "quote_expired", "quote_contract_changed",

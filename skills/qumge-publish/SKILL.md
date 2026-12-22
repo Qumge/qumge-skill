@@ -4,7 +4,7 @@ description: Use when a developer wants to turn an existing project, API, MCP to
 license: MIT
 metadata:
   author: Qumge
-  version: 0.1.0
+  version: 0.2.0
 ---
 
 # Publish an existing workflow on Qumge
@@ -71,10 +71,13 @@ or authenticating, or when MCP tools are unavailable. Do not repeat login each s
    and creates the explicitly requested report. Use a new report filename for each run;
    existing files are never overwritten. Without `--report`, JSON is printed to stdout.
    It never reads credential files, invokes the CLI, deploys, publishes or generates work.
-4. Fix `findings` and rerun. Exit `0` means its named local checks passed, `1` means
-   blocked local checks/JSON, and `2` means usage or report-writing failure. The script
-   deliberately does not implement full JSON Schema or platform/business validation;
-   all of those remain in `not_checked`. Do not turn this result into "ready/live/paid".
+4. Fix `findings` and rerun; `advice` items are recommended but do not block. Exit `0`
+   means its named local checks passed, `1` means blocked local checks/JSON, and `2` means
+   usage or report-writing failure. Fixed `price_usd` and metered `pricing` both count as
+   billed; the checker reads only pricing's shape and leaves the contract to Qumge.
+5. When the Qumge MCP is connected, call `check_manifest(manifest: <file content>)` for
+   the platform's own rules before deploying, and add `domain` once you know where the file
+   will be served. It writes nothing and needs no key. Neither check means "ready/live/paid".
 
 The report's `manifest_file_sha256` fingerprints raw local file bytes. It is not the
 platform's accepted contract digest. Save reports outside public web roots; do not commit
@@ -105,10 +108,6 @@ owner credentials, private inputs or the owner's authorization details into publ
   with the confirmation. Finish provider setup, run `test_cap`, and use `submit_cap`
   when passing and authorized. For a confirmed first release with ready provider setup,
   Qumge runs the checks and goes live on success. If checks fail, resume the same draft.
-- On an older server without `confirm_digest`, read `cap_status` before calling
-  `publish_cap`. An older server can apply manifest changes directly to live Caps,
-  so get publication authorization before calling it for an existing listing.
-  For a new draft, use the older `test_cap` then authorized `submit_cap` sequence.
 - Record connection, fixture and real_delivery separately. Native OPTIONS/tools-list
   evidence only establishes reachability, and fixtures establish the declared contract in
   the test environment. After confirmation, read back the effective version and

@@ -10,14 +10,18 @@ import re
 import sys
 from urllib.parse import unquote, urlsplit
 
-NOT_CHECKED = ["full_json_schema", "deployment", "provider_authentication", "platform_validation", "owner_authorization", "real_delivery"]
+NOT_CHECKED = ["full_json_schema", "metered_pricing_contract", "deployment", "provider_authentication", "platform_validation", "owner_authorization", "real_delivery"]
 SECRET_KEY = re.compile(r"token|secret|password|api_key", re.I)
 
 
 def inspect_manifest(document, slug=None):
     findings = []
+    advice = []
     def issue(code, path, action):
         findings.append({"code": code, "path": path, "action": action})
+
+    def advise(code, path, action):
+        advice.append({"code": code, "path": path, "action": action})
 
     def secret_scan(value, path=""):
         if isinstance(value, dict):
@@ -89,17 +93,29 @@ def inspect_manifest(document, slug=None):
             if not isinstance(operations, list) or not operations or not all(isinstance(o, dict) for o in operations):
                 issue("operations", path + "/operations", "Declare complete-result operations.")
                 continue
-            priced = [o for o in operations if "price_usd" in o]
+            # Billed means fixed price_usd or metered pricing, the same rule as the server validator.
+            priced = [o for o in operations if "price_usd" in o or "pricing" in o]
             if not priced:
-                issue("price", path, "Declare a fixed price for the complete result; a suggested price is not owner approval.")
+                issue("price", path, "Declare a fixed price_usd or metered pricing for the complete result; a suggested price is not owner approval.")
             endpoint = connections.get(cap.get("connection"), {}) if isinstance(cap.get("connection"), str) else {}
             if not isinstance(endpoint, dict):
                 endpoint = {}
             for j, operation in enumerate(priced):
                 at = path + "/priced_operations/" + str(j)
-                price = operation.get("price_usd")
-                if type(price) not in (int, float) or not 0.001 <= price <= 50 or not math.isfinite(price):
-                    issue("price", at, "Use a finite USD number within the current published manifest range; confirm initial pricing with the owner.")
+                if "price_usd" in operation and "pricing" in operation:
+                    issue("price", at, "Use either a fixed price_usd or metered pricing on one operation, not both.")
+                elif "price_usd" in operation:
+                    price = operation.get("price_usd")
+                    if type(price) not in (int, float) or not 0.001 <= price <= 50 or not math.isfinite(price):
+                        issue("price", at, "Use a finite USD number within the current published manifest range; confirm initial pricing with the owner.")
+                else:
+                    # Only the shape is checked here; rates, meters and limits are validated by Qumge.
+                    pricing = operation.get("pricing")
+                    lines = pricing.get("lines") if isinstance(pricing, dict) else None
+                    if not isinstance(pricing, dict) or pricing.get("settlement") not in ("quoted", "capped_actual") or not isinstance(lines, list) or not lines:
+                        issue("pricing", at, "Declare metered pricing with settlement quoted or capped_actual and at least one line; Qumge validates the full contract.")
+                    elif pricing["settlement"] == "capped_actual" and isinstance(operation.get("execution"), dict) and operation["execution"].get("protocol") != "qumge":
+                        issue("pricing", at, "capped_actual settlement needs execution.protocol qumge so delivered quantities can be measured.")
                 if not operation.get("description"):
                     issue("description", at, "Describe the complete buyer deliverable.")
                 if endpoint.get("type") == "api":
@@ -110,17 +126,19 @@ def inspect_manifest(document, slug=None):
                 for field in ("input_schema", "output_schema"):
                     if not isinstance(operation.get(field), dict) or not operation[field]:
                         issue(field, at, "Provide the complete JSON schema; this checker does not validate schemas or examples against it.")
+                # Examples are optional on the server; recommend them without blocking.
                 for field in ("example_input", "example_output"):
                     if field not in operation or operation[field] is None:
-                        issue(field, at, "Supply a non-null representative example, not a claim of real delivery.")
-                execution = operation.get("execution")
+                        advise(field, at, "Add a representative example so buyers' agents can call it correctly; it is not a claim of real delivery.")
+                # Omitted execution fields take the server defaults: sync, native, order identity, no idempotency.
+                execution = operation.get("execution", {})
                 if not isinstance(execution, dict):
                     issue("execution", at, "Declare managed execution mode, protocol, identity and truthful idempotency.")
                     continue
-                if execution.get("mode") not in ("sync", "async") or execution.get("protocol") not in ("native", "qumge") or execution.get("identity") not in ("order", "buyer"):
+                if execution.get("mode", "sync") not in ("sync", "async") or execution.get("protocol", "native") not in ("native", "qumge") or execution.get("identity", "order") not in ("order", "buyer"):
                     issue("execution", at, "Choose supported execution mode/protocol and order identity unless buyer-owned access is explicitly authorized.")
-                idem = execution.get("idempotency", {})
-                if not isinstance(idem, dict) or idem.get("mode") not in ("none", "native", "lookup"):
+                idem = execution.get("idempotency", {"mode": "none"})
+                if not isinstance(idem, dict) or idem.get("mode", "none") not in ("none", "native", "lookup"):
                     issue("idempotency", at, "Declare implemented durable deduplication or truthfully use none; do not invent native support.")
                 elif idem.get("mode") == "lookup" and not idem.get("lookup"):
                     issue("idempotency", at, "Provide the private lookup mapping.")
@@ -134,7 +152,7 @@ def inspect_manifest(document, slug=None):
                         if same:
                             issue("public_status", at, "Keep provider status private; buyers read the free platform job ID through get_cap_job.")
     return {"report_version": 1, "scope": "offline_local_readiness", "local_preflight": "blocked" if findings else "passed",
-            "slug": selected.get("slug") if selected and isinstance(selected.get("slug"), str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,59}", selected["slug"]) else None, "findings": findings, "not_checked": NOT_CHECKED.copy(),
+            "slug": selected.get("slug") if selected and isinstance(selected.get("slug"), str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,59}", selected["slug"]) else None, "findings": findings, "advice": advice, "not_checked": NOT_CHECKED.copy(),
             "next_action": "fix_local_findings" if findings else "review_authorization_and_deployment_then_create_or_reconcile_draft"}
 
 
@@ -162,7 +180,7 @@ def main():
     except (OSError, ValueError, UnicodeError, RecursionError):
         report = {"report_version": 1, "scope": "offline_local_readiness", "local_preflight": "blocked", "slug": None,
                   "findings": [{"code": "json", "path": "", "action": "Read a valid UTF-8 JSON file without duplicate keys or non-finite values; raw input is not echoed."}],
-                  "not_checked": NOT_CHECKED.copy(), "next_action": "fix_local_findings"}
+                  "advice": [], "not_checked": NOT_CHECKED.copy(), "next_action": "fix_local_findings"}
     report["manifest_file_sha256"] = digest  # Raw file fingerprint, NOT the platform's accepted contract digest.
     code = 0 if report["local_preflight"] == "passed" else 1
     if args.report:

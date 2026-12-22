@@ -1,0 +1,105 @@
+{
+  "qumge": "2",
+  "connections": {
+    "narration": {
+      "type": "api",
+      "base_url": "https://provider.example/v1",
+      "auth": "api_key"
+    }
+  },
+  "capabilities": [
+    {
+      "name": "Narration Fixture",
+      "slug": "narration-fixture",
+      "summary": "Turn text into narrated audio (local fixture, not a live Cap).",
+      "connection": "narration",
+      "unit_name": "call",
+      "operations": [
+        {
+          "name": "narrate",
+          "method": "POST",
+          "path": "/narrate",
+          "description": "Narrate the given text into one audio file.",
+          "execution": {
+            "mode": "async",
+            "protocol": "qumge",
+            "status": {
+              "method": "GET",
+              "path": "/jobs/{job_id}"
+            }
+          },
+          "input_schema": {
+            "type": "object",
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "required": [
+              "audio_url"
+            ],
+            "properties": {
+              "audio_url": {
+                "type": "string"
+              }
+            }
+          },
+          "pricing": {
+            "version": "1",
+            "settlement": "quoted",
+            "currency": "USD",
+            "dimensions": {
+              "model": {
+                "field": "/model",
+                "default": "hd",
+                "values": [
+                  "hd",
+                  "turbo"
+                ]
+              }
+            },
+            "lines": [
+              {
+                "key": "text",
+                "meter": {
+                  "id": "weighted_han_codepoints/v1",
+                  "source": "input",
+                  "field": "/text"
+                },
+                "max_quantity": 20000,
+                "rate_table": [
+                  {
+                    "when": {
+                      "model": "hd"
+                    },
+                    "unit_price_usd": "0.800000",
+                    "per_quantity": 1000
+                  },
+                  {
+                    "when": {
+                      "model": "turbo"
+                    },
+                    "unit_price_usd": "0.400000",
+                    "per_quantity": 1000
+                  }
+                ]
+              }
+            ],
+            "base_fee_usd": "0.000000",
+            "minimum_charge_usd": "0.000000",
+            "max_charge_usd": "50.000000"
+          }
+        }
+      ]
+    }
+  ]
+}

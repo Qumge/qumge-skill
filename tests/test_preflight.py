@@ -133,5 +133,49 @@ class PreflightTest(unittest.TestCase):
             self.assertEqual("passed", module.inspect_manifest(document())["local_preflight"])
 
 
+FIXTURES = ROOT / "tests/fixtures/metered-pricing-v1"
+
+
+def metered(name="manifest.quoted.json"):
+    doc = json.loads((FIXTURES / name).read_text())
+    for cap in doc["capabilities"]:
+        cap["icon_url"] = "https://cdn.vendor.org/icon.png"  # the server examples carry no icon
+    return doc
+
+
+class MeteredPricingTest(unittest.TestCase):
+    run_check = PreflightTest.run_check
+
+    def codes(self, doc):
+        code, report = self.run_check(doc)
+        return code, [finding["code"] for finding in report["findings"]], report
+
+    def test_server_accepted_metered_examples_pass_without_a_fixed_price(self):
+        for name in ("manifest.quoted.json", "manifest.capped_actual.json"):
+            with self.subTest(name=name):
+                code, findings, report = self.codes(metered(name))
+                self.assertEqual((0, []), (code, findings))
+                self.assertIn("metered_pricing_contract", report["not_checked"])
+                op = metered(name)["capabilities"][0]["operations"][0]
+                self.assertNotIn("price_usd", op)
+
+    def test_fixed_price_still_passes(self):
+        self.assertEqual(0, self.run_check(document())[0])
+
+    def test_conflicting_missing_or_malformed_pricing_is_blocked(self):
+        both = metered(); both["capabilities"][0]["operations"][0]["price_usd"] = 0.01
+        none = metered(); del none["capabilities"][0]["operations"][0]["pricing"]
+        shapeless = metered(); shapeless["capabilities"][0]["operations"][0]["pricing"] = {"version": "1"}
+        unknown = metered(); unknown["capabilities"][0]["operations"][0]["pricing"]["settlement"] = "per_token"
+        native = metered("manifest.capped_actual.json")
+        native["capabilities"][0]["operations"][0]["execution"]["protocol"] = "native"
+        for label, doc, expected in (("both", both, "price"), ("none", none, "price"), ("shapeless", shapeless, "pricing"),
+                                     ("unknown settlement", unknown, "pricing"), ("capped native", native, "pricing")):
+            with self.subTest(label):
+                code, findings, _ = self.codes(doc)
+                self.assertEqual(1, code)
+                self.assertIn(expected, findings)
+
+
 if __name__ == "__main__":
     unittest.main()

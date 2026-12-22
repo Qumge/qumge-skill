@@ -37,6 +37,7 @@ Prefer `result.structuredContent` for state and receipts; content text is displa
 | `become_developer` | **yes** | `display_name`, `country`, `username?` (required if the account has none), `entity_type?`, `social_links?` |
 | `list_caps` | **yes** | – |
 | `verify_domain` | **yes** | `url`; then `url` + `check: true` after the line is deployed. Not needed to go live; releases frozen earnings |
+| `check_manifest` | – | `manifest` (the qumge.json content), `domain?`. Same checks as `publish_cap`; reads nothing remote, writes nothing |
 | `publish_cap` | **yes** | Prefer managed-v2 `manifest_url` + `slug?`; configure private provider credentials separately. Advanced manual HTTP/MCP inputs: inspect current tools/list. Creates/updates a draft; does not deploy the project. |
 | `test_cap` | **yes** | `slug`, `price_version?` for exact candidate tests; distinguish connection, fixture and real_delivery |
 | `migrate_cap_contract` | **yes** | `slug`, `action`; inspect tools/list for prepare/test/activate/status/repair_review inputs. Owner-scoped existing-contract migration, not an ordinary new draft. |
@@ -71,7 +72,7 @@ it does not authorize spending. One USD is 1,000,000 micro-USD.
 Read `amount_micro_usd`, `kind` (`exact` quote or `ceiling` for actual settlement),
 `resolved_dimensions` and `expires_at`. A quote starts no provider work, reserves no funds,
 charges nothing and consumes no free call. It is bound to the buyer, Cap, operation and input
-for 10 minutes. One quote can create only one order. Within the buyer's spending authority,
+until its `expires_at`. One quote can create only one order. Within the buyer's spending authority,
 pass its `quote_id`, identical input and one saved stable `idempotency_key` to `call_cap`.
 The order reserves the quoted amount; the final job receipt records the settled charge.
 If `get_cap.contract_state.confirmation_required` is true, separately confirm the changed
@@ -134,10 +135,22 @@ Qumge key. Setup guides per client: https://qumge.com/en/docs/connect
 
 ```bash
 curl -s -X POST https://qumge.com/device/code
-curl -s -X POST https://qumge.com/device/token -d device_code=<device_code>
+# → { device_code, user_code, verification_uri_complete, interval, expires_in }
 ```
 
-Details and the polling rules are in `SKILL.md` → *Spending needs the user's key*.
+Show the user `verification_uri_complete` and ask them to approve it in the browser. Then
+poll every `interval` seconds:
+
+```bash
+curl -s -X POST https://qumge.com/device/token -d device_code=<device_code>
+# → 400 { "error": "authorization_pending" }  keep polling
+# → 400 { "error": "slow_down" }              wait longer between polls
+# → 200 { "access_token": "sk_qumge_…" }      approved
+```
+
+The `access_token` is the key. Write it to `~/.config/qumge/credentials.json` as
+`{"api_key": "sk_qumge_…"}` and reuse it. If polling was interrupted, poll again while the
+code is alive (`expires_in`); after that, request a new code.
 
 ## Consumer and publisher skills
 

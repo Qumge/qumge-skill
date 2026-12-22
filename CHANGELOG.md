@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 — 2026-12-22
+
+- Keep only the order of steps and authority limits in the consumer skill. Quote lifetimes,
+  limits, free-call rules and rejection handling now come from Qumge's tool results.
+- Accept metered `pricing` as a billed operation in the publisher preflight, follow the
+  server's execution defaults, and report missing examples as non-blocking advice.
+- Add the server's metered manifest examples to CI and point publishers at `check_manifest`.
+- Drop the "older server without confirm_digest" branch; mention `npx -y qumge-mcp` and
+  `npx skills update`.
+
 ## 0.8.1 — 2026-11-17
 
 - Teach free authenticated metered quotes, exact/ceiling budgets, quote-bound calls and safe recovery.
