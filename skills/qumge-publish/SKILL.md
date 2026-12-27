@@ -108,6 +108,11 @@ owner credentials, private inputs or the owner's authorization details into publ
   with the confirmation. Finish provider setup, run `test_cap`, and use `submit_cap`
   when passing and authorized. For a confirmed first release with ready provider setup,
   Qumge runs the checks and goes live on success. If checks fail, resume the same draft.
+- On an older server without `confirm_digest`, check `list_caps` and read
+  `cap_status` for any matching slug before calling `publish_cap`. The first call
+  can update a live listing immediately. Proceed only if the owner has authorized
+  that change. For a new draft, finish setup and run `test_cap` within the approved
+  scope. Use `submit_cap` only after the checks pass and publication is authorized.
 - Record connection, fixture and real_delivery separately. Native OPTIONS/tools-list
   evidence only establishes reachability, and fixtures establish the declared contract in
   the test environment. After confirmation, read back the effective version and

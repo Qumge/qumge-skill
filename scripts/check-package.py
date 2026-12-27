@@ -33,6 +33,17 @@ assert result.returncode == 1 and report["findings"], "Example URLs must not loo
 assert {finding["code"] for finding in report["findings"]} == {"https_url"}, report
 for resource in ("scripts/preflight.py", "references/platform-access.md", "references/adaptation.md", "references/resume.md", "agents/openai.yaml"):
     assert (root / "skills/qumge-publish" / resource).is_file(), resource
+# A legacy publish can change a live listing on the first call.
+publisher = root / "skills/qumge-publish"
+guidance = (publisher / "SKILL.md").read_text()
+for term in ("read-only preview", "confirm_digest", "older server", "real_delivery"):
+    assert term in guidance, ("qumge-publish", "missing publication guidance", term)
+legacy = next(part for part in guidance.split("\n- ") if "older server" in part)
+for tool in ("cap_status", "publish_cap", "test_cap", "submit_cap"):
+    assert tool in legacy, ("qumge-publish", "missing legacy step", tool)
+resume = (publisher / "references/resume.md").read_text()
+for term in ("fresh preview", "confirm_digest", "real_delivery"):
+    assert term in resume, ("resume.md", "missing recovery guidance", term)
 # The consumer entry teaches the stable metered order path; quote lifetimes, limits and
 # rejection codes come from the server's tool results, so they must not be copied here.
 skill_text = (root / "SKILL.md").read_text()
